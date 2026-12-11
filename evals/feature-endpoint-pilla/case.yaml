@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: feature-endpoint-pilla
+expected_outcome: |
+  Endpoint novo implementado pelo Muse Ember 1.1 (papel construtor) com teste de backend, versão do framework consultada no Context7, auditado pelo Claude e com commit em Conventional Commits em inglês.

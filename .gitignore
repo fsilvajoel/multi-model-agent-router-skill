@@ -1,0 +1,46 @@
+# Ambientes
+.env
+.env.local
+.env.test
+.env*.local
+
+# Node
+node_modules/
+dist/
+*.tgz
+npm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Trabalho (router)
+.router/
+router-*/
+*-wt/
+*.wt/
+
+# Teste
+/tmp/
+*.tmp
+test-output/
+
+# Segredos (nunca commitar)
+.env*
+secrets/
+*.key
+*.pem
+credentials.json
