@@ -13,11 +13,11 @@ cd "$T/code/proj-wt" && echo 'a=2' > src/a.py && git commit -qam worker
 . "$AQUI/scripts/lib-entregues.sh"
 registrar_entregues lote1 HEAD
 checa "registro gravado na raiz principal" '[ "$(cat "$T/code/proj/.router/entregues/lote1.txt")" = src/a.py ]'
-H="$AQUI/hooks/router_edit_guard.py"
-run() { printf '%s' "$1" | ROUTER_CODE_ROOT="$T/code" python3 -I "$H"; }
+H="$AQUI/hooks/router_edit_guard.sh"
+run() { printf "%s" "$1" | ROUTER_CODE_ROOT="$T/code" "$H"; }
 EDIT_A="{\"tool_name\":\"Edit\",\"cwd\":\"$T/code/proj-wt\",\"tool_input\":{\"file_path\":\"$T/code/proj-wt/src/a.py\"}}"
 EDIT_B="{\"tool_name\":\"Edit\",\"cwd\":\"$T/code/proj-wt\",\"tool_input\":{\"file_path\":\"$T/code/proj-wt/src/b.py\"}}"
-checa "editar arquivo entregue: nega" 'run "$EDIT_A" | grep -q "\"permissionDecision\": \"deny\""'
+checa "editar arquivo entregue: nega" 'run "$EDIT_A" | grep -q "\"permissionDecision\":\"deny\""'
 checa "editar outro arquivo pequeno: libera" '[ -z "$(run "$EDIT_B")" ]'
 limpar_entregues lote1
 checa "após limpar o registro: libera" '[ -z "$(run "$EDIT_A")" ]'
