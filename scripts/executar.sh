@@ -9,6 +9,7 @@
 # Nunca faz push, nunca desliga hooks do git, nunca copia/linka .env (só .env.test).
 # Env de teste: EXEC_ROTEAR_BIN, EXEC_AUDITAR_BIN, EXEC_REPARAR_BIN, EXEC_REVISAR_BIN, EXEC_TELNOTA_BIN.
 set -uo pipefail
+LIB_ENTREGUES="$(cd "$(dirname "$0")" && pwd)/lib-entregues.sh"
 AQUI="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
 # shellcheck source=/dev/null
 . "$AQUI/lib-pedido.sh"
@@ -315,6 +316,7 @@ if ! commitar; then
   fi
 fi
 COMMIT="$(git rev-parse HEAD)"
+. "$LIB_ENTREGUES" && registrar_entregues "$NOME" "$COMMIT"
 read -r N_ARQ A R < <(git diff --numstat "$COMMIT~1" "$COMMIT" | awk -F'\t' '{ a += ($1 ~ /^[0-9]+$/ ? $1 : 0); r += ($2 ~ /^[0-9]+$/ ? $2 : 0); n++ } END { printf "%d %d %d\n", n, a, r }')
 LINHAS="+$A -$R"
 prog "commit ${COMMIT:0:7} em $BRANCH ($N_ARQ arq, $LINHAS)"

@@ -5,6 +5,7 @@
 # Códigos: 0 tudo ok | 1 conflito, branch inválida, hook recusou ou validação falhou | 2 uso | 3 cota no reparo
 # Env de teste: MESCLAR_REPARAR_BIN (padrão: reparar.sh ao lado; recebe <pedido.md>, roda dentro da worktree, lê CAUSA).
 set -uo pipefail
+LIB_ENTREGUES="$(cd "$(dirname "$0")" && pwd)/lib-entregues.sh"
 REPARAR="${MESCLAR_REPARAR_BIN:-$(dirname "$(realpath "${BASH_SOURCE[0]}")")/reparar.sh}"
 TRAILER="Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
@@ -181,5 +182,8 @@ jq -n --arg integ "$INTEG" --arg base "$BASE_SHA" --arg wt "$WT" --arg commit "$
 
 printf '%s\n' "${SAIDA[@]}" | head -n 12
 [ "$COTA" -eq 1 ] && exit 3
-[ "$OK" -eq 1 ] && exit 0
+if [ "$OK" -eq 1 ]; then
+  . "$LIB_ENTREGUES"; for B_ in "${BRANCHES[@]}"; do limpar_entregues "${B_#router/}"; done; limpar_entregues "integ-$SAN"
+  exit 0
+fi
 exit 1
