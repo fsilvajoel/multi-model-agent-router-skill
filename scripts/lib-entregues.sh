@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Registro de entregas do router: arquivos que um worker entregou (commit) ou corrigiu (reparo).
-# Lido pelo hook router_edit_guard.py: o Claude não reescreve esses arquivos à mão (use reparar.sh).
+# Lido pelo hook router_edit_guard.sh: o Claude não reescreve esses arquivos à mão (use reparar.sh).
 # Fica em <repo principal>/.router/entregues/<lote>.txt e é apagado por mesclar.sh quando o lote é integrado.
 # Uso: source lib-entregues.sh; registrar_entregues <lote> [commit]   |   limpar_entregues <lote>
 
