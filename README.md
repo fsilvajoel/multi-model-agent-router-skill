@@ -237,3 +237,20 @@ Apache 2.0 — veja [LICENSE](LICENSE).
 **Versão**: 1.0 (Fases A/B, Dec 2024)  
 **Mantém**: [@fsilvajoel](https://github.com/fsilvajoel)  
 **Usado em**: [pilla](https://github.com/fsilvajoel/pilla), [harness-ada](https://github.com/fsilvajoel/harness-ada), projetos de ~/code  
+
+## Hooks (travas do Claude Code)
+
+`hooks/` tem as travas em bash (exige `jq`, `git` e `realpath`). Não são instaladas sozinhas: o Claude Code só executa o que estiver em `~/.claude/hooks/` e registrado no `~/.claude/settings.json`:
+
+```bash
+mkdir -p ~/.claude/hooks && cp hooks/*.sh ~/.claude/hooks/ && chmod +x ~/.claude/hooks/*.sh
+```
+
+```json
+"PreToolUse": [
+  {"matcher": "Agent|Task", "hooks": [{"type": "command", "command": "/home/USUARIO/.claude/hooks/router_agent_guard.sh", "timeout": 5}]},
+  {"matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [{"type": "command", "command": "/home/USUARIO/.claude/hooks/router_edit_guard.sh", "timeout": 5}]}
+]
+```
+
+Valem só em sessão nova (ou depois de `/hooks`). Só atuam em `~/code` (variável `ROUTER_CODE_ROOT` muda a raiz).

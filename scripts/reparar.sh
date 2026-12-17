@@ -6,6 +6,7 @@
 #          5 travado: erro não mudou ou validação com exit 127 (comando inexistente) | 6 4 rodadas sem sucesso. Sem commit. Stdout <= 10 linhas.
 # Env de teste: ROTEAR_BIN (padrão: rotear.sh ao lado).
 set -uo pipefail
+LIB_ENTREGUES="$(cd "$(dirname "$0")" && pwd)/lib-entregues.sh"
 AQUI="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
 . "$AQUI/lib-pedido.sh"
 ROTEAR="${ROTEAR_BIN:-$AQUI/rotear.sh}"
@@ -101,6 +102,7 @@ gerar_fix() { # $1 = n, $2 = log da validação
 cauda() { grep -vE '^# (início|validação):' "$1" | tail -n 5 | cut -c1-160; }
 PREV=""; FEITAS=0
 fim() { # $1 = código, $2 = mensagem
+  . "$LIB_ENTREGUES" && registrar_entregues "$NOME" ""
   echo "reparar $NOME: $2"
   echo "rodadas de reparo: $FEITAS | logs: .router/${NOME}-validacao*.log, .router/${NOME}-fix*.md/.log"
   exit "$1"
