@@ -50,7 +50,7 @@ O tipo da mudança decide antes; a contagem de linhas desempata.
 
 Tarefa avulsa sem lote: `rotear.sh` + `auditar.sh` + `reparar.sh` manuais (`references/worktrees-ambiente.md`). Nunca finja o trabalho do worker.
 
-**Registro de entregas:** `executar.sh` e `reparar.sh` gravam os arquivos entregues em `.router/entregues/<lote>.txt` (`scripts/lib-entregues.sh`). O hook `hooks/router_edit_guard.py` nega Edit/Write nesses arquivos: a correção passa por `reparar.sh`. `mesclar.sh` apaga o registro ao integrar o lote. Só cobre Edit/Write; escrita via Bash não é travada.
+**Registro de entregas:** `executar.sh` e `reparar.sh` gravam os arquivos entregues em `.router/entregues/<lote>.txt` (`scripts/lib-entregues.sh`). O hook `hooks/router_edit_guard.sh` nega Edit/Write nesses arquivos: a correção passa por `reparar.sh`. `mesclar.sh` apaga o registro ao integrar o lote. Só cobre Edit/Write; escrita via Bash não é travada.
 
 **Subagentes Claude:** operacional = sonnet/haiku; opus para planejamento/análise e, na execução, só em atividade complexa ou muito delicada (dinheiro, auth, migração, depuração difícil).
 
