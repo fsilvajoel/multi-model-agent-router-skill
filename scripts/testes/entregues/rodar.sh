@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Teste do registro de entregas (lib-entregues.sh + hook router_edit_guard.py). Sem rede, sem modelo.
+# Teste do registro de entregas (lib-entregues.sh + hook router_edit_guard.sh). Sem rede, sem modelo.
 set -uo pipefail
 AQUI="$(cd "$(dirname "$0")/../../.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
