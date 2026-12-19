@@ -46,7 +46,8 @@ O tipo da mudança decide antes; a contagem de linhas desempata.
    - `claude_direto`: o Claude faz;
    - `escalar_joel`: pare e avise o Joel.
 6. **Mesclar** (também em background): `bash ~/.claude/skills/multi-model-agent-router/scripts/mesclar.sh --integracao router/<lote> router/a router/b` (worktree própria, valida, repara; nunca toca main).
-7. **Fim**: `tel-claude.sh --desde-marca <lote> --registrar <lote>`. **Relatório curto** (Joel lê no celular): o que foi feito, branch de integração, quem fez cada parte, ✅/❌, fallbacks.
+7. **E2E do lote (uma vez, no fim)**: tarefas com `validar` de Playwright/e2e não rodam no gate do worker (`auditar.sh` marca `e2e adiado`; o worker recebe ordem de não rodar e2e). Depois do `mesclar.sh`, o Claude roda o e2e na branch de integração, uma vez, com o comando do `validar`. Falhou: `reparar.sh` com o log, uma rodada. Nunca em paralelo com outras tarefas. Forçar no gate: `ROUTER_E2E=1`.
+8. **Fim**: `tel-claude.sh --desde-marca <lote> --registrar <lote>`. **Relatório curto**: o que foi feito, branch de integração, quem fez cada parte, ✅/❌, fallbacks.
 
 Tarefa avulsa sem lote: `rotear.sh` + `auditar.sh` + `reparar.sh` manuais (`references/worktrees-ambiente.md`). Nunca finja o trabalho do worker.
 
@@ -62,6 +63,8 @@ Tarefa avulsa sem lote: `rotear.sh` + `auditar.sh` + `reparar.sh` manuais (`refe
 `revisar.sh`: 0 aprovado, 1 reprovado, 3 cota, 4 sem vaga, 5 rotear falhou, 7 resposta inválida, 8 segredo no diff (modelo não chamado); no `executar.sh` 5/7 viram revisão "pulada" (`ler_diff=true`).
 
 **Fallback de cota:** automático. Cota/429 ou modelo indisponível faz o `rotear.sh` passar ao próximo modelo grátis do papel (`fallback: de -> para`). Só com exit 3 (todos esgotados): Claude direto se o tier era pequeno, senão subagente sonnet. Avise no relatório.
+
+**Turnos**: sem teto por padrão. Tarefa grande usa bem o contexto de 1 milhão de tokens e não deve ser cortada no meio. Para limitar, defina `ROTEAR_MAX_TURNS` conscientemente. O que reduz custo é o aproveitamento de cada turno: pedido com contexto colado, sem exploração repetida, e e2e fora do worker.
 
 ## Leia só se precisar
 
