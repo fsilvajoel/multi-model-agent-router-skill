@@ -81,9 +81,16 @@ fi
 
 # c) validação
 T0=$SECONDS
-{ echo "# validação: $CMD"; echo "# início: $(date -Iseconds)"; } > "$LOG"
-timeout 15m bash -e -o pipefail -c "$CMD" < /dev/null >> "$LOG" 2>&1
-COD=$?
+E2E_ADIADO=0
+# e2e (Playwright) não roda no gate da tarefa: o Claude roda no fim do lote. ROUTER_E2E=1 força aqui.
+if [[ "$CMD" == *playwright* || "$CMD" == *e2e* ]] && [ "${ROUTER_E2E:-0}" != 1 ]; then
+  echo "# validação e2e adiada para o fim do lote: $CMD" > "$LOG"
+  COD=0; E2E_ADIADO=1
+else
+  { echo "# validação: $CMD"; echo "# início: $(date -Iseconds)"; } > "$LOG"
+  timeout 15m bash -e -o pipefail -c "$CMD" < /dev/null >> "$LOG" 2>&1
+  COD=$?
+fi
 if [ "$COD" -eq 127 ]; then   # comando inexistente: problema de ambiente, não de código (não vai ao reparador)
   FALTA="$(sed -nE 's/^(.*: )?([^: ]+): (comando não encontrado|command not found)$/\2/p' "$LOG" | tail -n 1)"
   [ -n "$FALTA" ] || FALTA="${CMD%%[[:space:]]*}"
@@ -91,7 +98,9 @@ if [ "$COD" -eq 127 ]; then   # comando inexistente: problema de ambiente, não 
   echo "AUDITORIA $NOME: AMBIENTE (validação com exit 127; log: $LOG)"
   exit 2
 fi
-if [ "$COD" -eq 0 ]; then
+if [ "$E2E_ADIADO" -eq 1 ]; then
+  SAI+=("⏭ e2e adiado para o fim do lote (não rodado nesta tarefa)")
+elif [ "$COD" -eq 0 ]; then
   SAI+=("✅ validação passou ($((SECONDS - T0))s)")
 else
   FALHOU=1

@@ -160,7 +160,7 @@ if [ ! -s "$CONTEXTO_ARQ" ] || [ -n "$(find "$RAIZ" -maxdepth 1 \( -name CLAUDE.
 fi
 [ -s "$CONTEXTO_ARQ" ] && CONTEXTO=(--append-system-prompt-file "$CONTEXTO_ARQ")
 
-INSTRUCAO="Leia o arquivo $PEDIDO_REL, na raiz deste repositório, e execute exatamente o que ele pede. Crie e altere apenas os arquivos listados nele. Antes de usar a API de qualquer biblioteca ou framework, consulte a documentação oficial com o comando ctx7, conforme a seção 'Documentação (Context7)' do pedido; nunca invente função, opção ou import. Se o pedido mandar rodar testes ou build, rode e só termine com eles passando. Não faça perguntas, faça direto. Não faça commit nem push, e não mexa em nada fora deste repositório. No fim, responda no formato que o pedido define. Responda em português do Brasil."
+INSTRUCAO="Leia o arquivo $PEDIDO_REL, na raiz deste repositório, e execute exatamente o que ele pede. Crie e altere apenas os arquivos listados nele. Antes de usar a API de qualquer biblioteca ou framework, consulte a documentação oficial com o comando ctx7, conforme a seção 'Documentação (Context7)' do pedido; nunca invente função, opção ou import. Se o pedido mandar rodar testes ou build, rode só os de lógica e build e só termine com eles passando. NÃO rode testes e2e (Playwright) nem suba servidor de desenvolvimento: escreva o código e deixe o e2e para o Claude, no fim do lote. Não faça perguntas, faça direto. Não faça commit nem push, e não mexa em nada fora deste repositório. No fim, responda no formato que o pedido define. Responda em português do Brasil."
 
 if [ "$PAPEL" = "revisor" ]; then
   INSTRUCAO="Leia o arquivo $PEDIDO_REL, na raiz deste repositório: é um pedido de REVISÃO. Leia o diff e os arquivos que ele indica (git diff, git show, Read, Grep) e comente: bugs, riscos, desvios do pedido, testes faltando. NÃO crie, altere nem apague nenhum arquivo; NÃO faça commit nem push. Não faça perguntas. No fim, responda no formato que o pedido define, citando arquivo:linha. Responda em português do Brasil."
@@ -183,6 +183,7 @@ rodar() {
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
   timeout 20m claude -p "$INSTRUCAO" --bare "${CONTEXTO[@]}" \
     --model "$MODELO" \
+    ${ROTEAR_MAX_TURNS:+--max-turns "$ROTEAR_MAX_TURNS"} \
     --disallowedTools "${NEGAR[@]}" \
     --allowedTools "$PERMITIR" \
     --output-format json \
@@ -225,6 +226,7 @@ for IDX in "${!CANDS[@]}"; do
     # Cota ou modelo indisponível: não adianta repetir no mesmo modelo, passa ao próximo.
     if printf '%s' "$SEG" | grep -qiE "$INDISP_RE"; then MOTIVO="modelo indisponível"; break
     elif printf '%s' "$SEG" | grep -qiE "$COTA_RE"; then MOTIVO="cota/429"; break; fi
+    [ "$CODIGO" -eq 124 ] && [ "${ROTEAR_SEM_RETRY_TIMEOUT:-1}" = 1 ] && break   # estourou o tempo: não repete (reparador em falhou_revisao)
     [ "$TENTATIVA" -eq 1 ] && sleep "$ESPERA"
   done
   if [ -n "$MOTIVO" ]; then

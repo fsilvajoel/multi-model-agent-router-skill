@@ -22,7 +22,7 @@ chmod +x "$TMP/claude"
 export TRIAR_CLAUDE_BIN="$TMP/claude" FAKE_ARGS="$TMP/args" FAKE_STDIN="$TMP/stdin"
 
 REPO="$TMP/repo"; WT="$TMP/repo-wt-router-tar"; mkdir -p "$REPO/.router" "$WT/.router"
-CHAVE="sk-or-v1-abcdef0123456789abcdef0123456789"
+CHAVE="sk-or-v1-TESTE-FICTICIO-NAO-USAR"
 echo '{"tarefa":"tar","status":"falhou_gate","branch":"router/tar","commit":"","worktree":"'"$WT"'","modelo":"m","motivo":"validação falhou"}' > "$REPO/.router/tar.resultado.json"
 echo '{"tarefa":"boa","status":"pronto","branch":"router/boa","commit":"abc"}' > "$REPO/.router/boa.resultado.json"
 {
@@ -43,7 +43,7 @@ checa "exit 0" '[ $C -eq 0 ]'
 checa "saída ≤ 5 linhas" '[ "$(echo "$OUT" | wc -l)" -le 5 ]'
 checa "stub recebeu o erro de tipo" 'grep -q "TS2322" "$FAKE_STDIN"'
 checa "stub recebeu a saída da validação" 'grep -q "expected 1 got 2" "$FAKE_STDIN"'
-checa "chave sk-or não chegou" '! grep -q "abcdef0123456789" "$FAKE_STDIN"'
+checa "chave sk-or não chegou" '! grep -q "TESTE-FICTICIO" "$FAKE_STDIN"'
 checa "AKIA não chegou" '! grep -q "AKIAABCDEFGHIJKLMNOP" "$FAKE_STDIN"'
 checa "chave privada não chegou" '! grep -q "MIIEvQIBADANBg" "$FAKE_STDIN"'
 checa "linha PASSWORD= removida" '! grep -q "hunter2" "$FAKE_STDIN" && grep -q "\[removido\]" "$FAKE_STDIN"'
