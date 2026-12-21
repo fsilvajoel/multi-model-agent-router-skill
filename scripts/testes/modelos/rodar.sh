@@ -24,6 +24,9 @@ case "$C" in
   cota) echo "API Error: 429 rate limit exceeded" >&2; exit 1 ;;
   indisp) echo "400 model is unavailable for free" >&2; exit 1 ;;
   falha) echo "erro qualquer" >&2; exit 1 ;;
+  degraded) echo "API Error: 400 Function id 'x': DEGRADED function cannot be invoked" >&2; exit 1 ;;
+  safety503) echo "API Error: 503 content safety screening is temporarily unavailable" >&2; exit 1 ;;
+  mencao) echo '{"result":"return 503; estado degraded","num_turns":1}' ;;
 esac
 STUB
 chmod +x "$T/bin/claude"
@@ -67,6 +70,14 @@ checa "fallback por cota: 1 chamada só no modelo, depois o próximo" '[ $RC -eq
 
 unset_stub; echo indisp > "$T/stub/${M3//\//_}"; rodar construtor
 checa "fallback por 'unavailable for free'" '[ $RC -eq 0 ] && [ "$(chamadas)" = "$M3 $M2 " ] && grep -q "^fallback: $M3 -> $M2 (modelo indispon" <<< "$SAIDA"'
+
+for MODO in degraded safety503; do
+  unset_stub; echo "$MODO" > "$T/stub/${M3//\//_}"; rodar construtor
+  checa "fallback por $MODO" '[ $RC -eq 0 ] && [ "$(chamadas)" = "$M3 $M2 " ] && grep -q "^fallback: $M3 -> $M2 (modelo indispon" <<< "$SAIDA"'
+done
+
+unset_stub; echo mencao > "$T/stub/${M3//\//_}"; rodar construtor
+checa "resposta que cita 503/degraded não dispara fallback" '[ $RC -eq 0 ] && [ "$(chamadas)" = "$M3 " ]'
 
 unset_stub; echo cota > "$T/stub/${M3//\//_}"; echo indisp > "$T/stub/${M2//\//_}"; rodar construtor
 checa "esgotamento de todos: exit 3, sem .modelo" '[ $RC -eq 3 ] && [ "$(chamadas)" = "$M3 $M2 " ] && [ ! -e .router/pedido.modelo ]'
