@@ -3,12 +3,17 @@
 # Uso: bash reparar.sh <pedido-original.md>   (rodar na raiz do repositório; env CAUSA="diagnóstico do orquestrador" opcional)
 # Para se o erro normalizado (sem timestamps, durações, caminhos absolutos, números de linha) tiver o mesmo hash em 2 rodadas seguidas.
 # Códigos: 0 validação passa | 2 uso/ambiente | 3 cota (repassado do rotear) | 4 sem vaga (repassado)
-#          5 travado: erro não mudou ou validação com exit 127 (comando inexistente) | 6 4 rodadas sem sucesso. Sem commit. Stdout <= 10 linhas.
+#          5 travado: erro não mudou, validação com exit 127 (comando inexistente) ou estourou REPARAR_TIMEOUT_TOTAL | 6 4 rodadas sem sucesso
+#          7 erro_de_plano: todos os erros estão em arquivos fora da lista da tarefa (e que ela não alterou); não chama o reparador,
+#            ação reenviar_com_ajuste ("restrinja o validar"). REPARAR_FORA_LISTA=0 desliga. Sem commit. Stdout <= 10 linhas.
+# Tempo total: REPARAR_TIMEOUT_TOTAL (s, padrão 900; 0 desliga) cobre validações + todas as rodadas/modelos; ao estourar mata a árvore
+#   de processos que este script iniciou (rotear/claude/curl) e sai com 5.
 # Env de teste: ROTEAR_BIN (padrão: rotear.sh ao lado).
 set -uo pipefail
 LIB_ENTREGUES="$(cd "$(dirname "$0")" && pwd)/lib-entregues.sh"
 AQUI="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
 . "$AQUI/lib-pedido.sh"
+. "$AQUI/lib-baseline.sh"
 ROTEAR="${ROTEAR_BIN:-$AQUI/rotear.sh}"
 
 PEDIDO="${1:-}"
@@ -21,9 +26,45 @@ LISTA="$(permitidos "$PEDIDO")"
 [ -n "$CMD" ] || { echo "ERRO: nenhum comando em 'Como validar' (use bloco de código)."; exit 2; }
 [ -n "$LISTA" ] || { echo "ERRO: seção 'Pode criar ou alterar' vazia no pedido."; exit 2; }
 
+T_INI=$SECONDS; TOTAL="${REPARAR_TIMEOUT_TOTAL:-900}"
+restante() { [ "$TOTAL" -gt 0 ] 2>/dev/null && echo $((TOTAL - (SECONDS - T_INI))) || echo 999999; }
+lim_validacao() { local T; T="$(restante)"; [ "$T" -gt 900 ] && echo 15m || echo "$((T > 1 ? T : 1))s"; }
+matar_arvore() { # $1 = pid raiz iniciado por este script: mata filhos e netos (só descendentes)
+  local P="$1" K
+  for K in $(pgrep -P "$P" 2>/dev/null); do matar_arvore "$K"; done
+  kill -TERM "$P" 2>/dev/null; kill -TERM -- "-$P" 2>/dev/null   # o rotear roda em sessão própria (setsid): -PID pega também órfãos
+  sleep 0.2; kill -KILL "$P" 2>/dev/null; kill -KILL -- "-$P" 2>/dev/null; return 0
+}
+arquivos_com_erro() { # $1 = log; arquivos do projeto citados nos erros (existentes, fora de deps), um por linha
+  local F TOP; TOP="$(pwd)"
+  grep -vE '^# (início|validação):' "$1" | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' \
+    | grep -oE '[A-Za-z0-9_./@+~-]+\.[A-Za-z0-9]{1,5}(:[0-9]+|::|\()' | sed -E 's/(:[0-9]+|::|\()$//' | sort -u \
+    | while IFS= read -r F; do
+        F="${F#"$TOP"/}"; F="${F#./}"
+        case "$F" in /*|.router/*|*node_modules/*|*.venv/*|*site-packages/*|../*) continue ;; esac
+        [ -f "$F" ] && printf '%s\n' "$F"
+      done
+}
+fora_da_lista() { # $1 = log; imprime os arquivos (vírgula) se TODOS os erros estão fora da lista e intocados; 0 nesse caso
+  [ "${REPARAR_FORA_LISTA:-1}" != 0 ] || return 1
+  local F FORA=() N=0
+  while IFS= read -r F; do
+    [ -n "$F" ] || continue; N=$((N + 1))
+    no_permitido "$F" "$LISTA" && return 1
+    [ -z "$(git status --porcelain -- "$F" 2>/dev/null)" ] || return 1   # a tarefa mexeu nele: não é pré-existente
+    FORA+=("$F")
+  done < <(arquivos_com_erro "$1")
+  [ "$N" -gt 0 ] || return 1
+  local IFS=,; printf '%s' "${FORA[*]:0:5}" | sed 's/,/, /g'
+}
 validar() { # $1 = arquivo de log; devolve o código do comando
   { echo "# validação: $CMD"; echo "# início: $(date -Iseconds)"; } > "$1"
-  timeout 15m bash -e -o pipefail -c "$CMD" < /dev/null >> "$1" 2>&1
+  timeout "$(lim_validacao)" bash -e -o pipefail -c "$CMD" < /dev/null >> "$1" 2>&1
+  local C=$? IGN
+  if [ "$C" -ne 0 ] && [ "$C" -ne 124 ] && [ "$C" -ne 127 ] && IGN="$(baseline_so_preexistentes "$1")"; then
+    printf '%s\n' "$IGN" >> "$1"; return 0   # só falhas pré-existentes (baseline)
+  fi
+  return "$C"
 }
 normalizar_hash() { # stdin = saída crua; imprime o hash
   sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' \
@@ -118,6 +159,11 @@ for N in 1 2 3 4 5; do
     [ -n "$FALTA" ] || FALTA="${CMD%%[[:space:]]*}"
     fim 5 "comando de validação não encontrado: $FALTA (ambiente, não é erro de código)"
   fi
+  if FORA="$(fora_da_lista "$LOGV")"; then
+    echo "erro_de_plano | reenviar_com_ajuste"
+    fim 7 "erro_de_plano: erro em arquivo fora da lista: $FORA; restrinja o validar"
+  fi
+  [ "$(restante)" -gt 0 ] || { cauda "$LOGV"; fim 5 "travado: tempo total do reparo estourou (${TOTAL}s)"; }
   H="$(normalizar_hash < "$LOGV")"
   if [ "$H" = "$PREV" ]; then
     cauda "$LOGV"
@@ -127,8 +173,16 @@ for N in 1 2 3 4 5; do
   [ "$N" -eq 5 ] && break   # a 5ª validação só confere o resultado da 4ª rodada
   FIX="$(gerar_fix "$N" "$LOGV")"
   FEITAS=$N
-  bash "$ROTEAR" "$FIX" reparador > ".router/${NOME}-fix${N}.out" 2>&1
-  RC=$?
+  setsid bash "$ROTEAR" "$FIX" reparador > ".router/${NOME}-fix${N}.out" 2>&1 &
+  RP=$!
+  while kill -0 "$RP" 2>/dev/null; do
+    if [ "$(restante)" -le 0 ]; then
+      matar_arvore "$RP"; wait "$RP" 2>/dev/null
+      fim 5 "travado: tempo total do reparo estourou (${TOTAL}s; processos do reparo encerrados)"
+    fi
+    sleep 1
+  done
+  wait "$RP"; RC=$?
   case "$RC" in
     3|4) fim "$RC" "rotear devolveu $RC ($([ "$RC" -eq 3 ] && echo 'cota do OpenRouter' || echo 'sem vaga')); repassando" ;;
     1) fim 2 "rotear devolveu 1 (uso/ambiente): $(tail -n 1 ".router/${NOME}-fix${N}.out" | cut -c1-160)" ;;

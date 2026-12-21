@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Despacha um lote de pedidos: cada um vira um executar.sh (worktree + worker + gates + revisão + commit), até 6 em paralelo.
+# Despacha um lote de pedidos: cada um vira um executar.sh (worktree + worker + gates + revisão + commit), até 10 em paralelo.
 # Feito para UMA chamada do Claude com run_in_background.
 # Uso: bash despachar.sh <pedido1.md|dir> [pedido2.md ...] [--base <ref>] [--repo <dir>]
 #   Diretório: pega os *.md dele (ignora *-fix<n>.md, *-corr<n>.md, *-revisao.md, *-r2.md e contexto-projeto.md).
@@ -8,18 +8,24 @@
 # Plano: se o argumento é um .md cujo conteúdo começa com "# Lote:", roda expandir.sh antes (exit≠0 → aborta com a mensagem dele, exit 2)
 #   e despacha o diretório gerado (<repo>/.router/<lote>/).
 # Se houver falha, roda triar.sh em cada tarefa falha e acrescenta 1 linha: "<tarefa>: <categoria> → <acao>: <ajuste>" + caminho das triagens.
-# Códigos: 0 todas prontas | 1 alguma falhou | 2 uso / listas cruzadas
-# Env: DESPACHAR_MAX (padrão 6), DESPACHAR_ESPERA (s entre tentativas após sem vaga; padrão 60),
+# Preflight (antes de qualquer worktree): comandos de "Preflight:" no cabeçalho do plano (1 por linha) ou, sem isso, da seção do projeto
+#   em docs/projetos.md (item "**Preflight:**" com sub-itens `cmd`). Comando falhou → "ABORTADO: preflight falhou: <cmd>", exit 1. ROUTER_PREFLIGHT=0 desliga.
+# Baseline: roda os comandos de "Como validar" na base (checkout) e grava as falhas já existentes em <repo>/.router/<lote>.baseline;
+#   auditar/reparar/mesclar só reprovam por falhas novas (ROUTER_BASELINE_FILE exportado). Sem como obter: aviso e segue sem baseline. ROUTER_BASELINE=0 desliga.
+# Reenvio: tarefa `ambiente`/`falhou_gate` sem diff (+0 -0) é reenviada 1 vez (após novo preflight ok); JSON ganha tentativas (1 ou 2). DESPACHAR_REENVIO=0 desliga.
+# Códigos: 0 todas prontas | 1 alguma falhou (ou preflight falhou) | 2 uso / listas cruzadas
+# Env: DESPACHAR_MAX (padrão 10), DESPACHAR_ESPERA (s entre tentativas após sem vaga; padrão 60),
 #      DESPACHAR_TENTATIVAS (padrão 10), EXECUTAR_BIN (troca o executar.sh, p/ testes),
 #      DESPACHAR_TRIAR=0 (desliga a triagem), EXPANDIR_BIN / TRIAR_BIN (trocam expandir.sh / triar.sh, p/ testes; TRIAR_CLAUDE_BIN vale para o triar).
 set -uo pipefail
 AQUI="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
 # shellcheck source=/dev/null
 . "$AQUI/lib-pedido.sh"
+. "$AQUI/lib-baseline.sh"
 EXECUTAR="${EXECUTAR_BIN:-$AQUI/executar.sh}"
 EXPANDIR="${EXPANDIR_BIN:-$AQUI/expandir.sh}"
 TRIAR="${TRIAR_BIN:-$AQUI/triar.sh}"
-MAX="${DESPACHAR_MAX:-6}"; [ "$MAX" -gt 6 ] && MAX=6
+MAX="${DESPACHAR_MAX:-10}"; [ "$MAX" -gt 10 ] && MAX=10
 ESPERA="${DESPACHAR_ESPERA:-60}"
 TENT_MAX="${DESPACHAR_TENTATIVAS:-10}"
 T0=$SECONDS
@@ -62,6 +68,59 @@ done
 if [ -z "$REPO" ] || ! git -C "$REPO" rev-parse -q --verify HEAD >/dev/null 2>&1; then echo "ERRO: repositório git inválido (use --repo)."; exit 2; fi
 REPO="$(git -C "$REPO" rev-parse --show-toplevel)"
 
+# ---------- preflight (ambiente do gate) ----------
+PRE_CMDS=(); PRE_FALHOU=""
+carregar_preflight() {
+  local PL L PROJ="" PROJS="${EXPANDIR_PROJETOS:-$AQUI/../docs/projetos.md}"
+  for PL in "${PLANOS[@]}"; do
+    while IFS= read -r L; do [ -n "$L" ] && PRE_CMDS+=("$L"); done < <(awk '/^##[ \t]/ { exit }
+      tolower($0) ~ /^preflight:/ { s = $0; sub(/^[^:]*:[ \t]*/, "", s); sub(/[ \t\r]+$/, "", s); gsub(/^`|`$/, "", s); if (s != "") print s }' "$PL")
+    [ -n "$PROJ" ] || PROJ="$(awk '/^##[ \t]/ { exit } tolower($0) ~ /^projeto:/ { s = $0; sub(/^[^:]*:[ \t]*/, "", s); sub(/[ \t\r]+$/, "", s); print s; exit }' "$PL")"
+  done
+  [ "${#PRE_CMDS[@]}" -eq 0 ] || return 0
+  [ -n "$PROJ" ] || PROJ="$(basename "$REPO")"
+  [ -f "$PROJS" ] || return 0
+  while IFS= read -r L; do [ -n "$L" ] && PRE_CMDS+=("$L"); done < <(awk -v a="${PROJ,,}" '
+    /^## / { s = substr($0, 4); sub(/[ \t]+$/, "", s); em = (tolower(s) == a); pf = 0; next }
+    /^---[ \t]*$/ { em = 0; pf = 0; next }
+    !em { next }
+    /^- \*\*Preflight:\*\*/ { pf = 1; next }
+    pf && /^[ \t]+[-*][ \t]+`[^`]+`/ { match($0, /`[^`]+`/); print substr($0, RSTART + 1, RLENGTH - 2); next }
+    pf && /^- / { pf = 0 }' "$PROJS")
+}
+preflight() { # 0 ok; senão PRE_FALHOU = comando que falhou
+  PRE_FALHOU=""
+  [ "${ROUTER_PREFLIGHT:-1}" = 0 ] && return 0
+  local C
+  for C in "${PRE_CMDS[@]}"; do
+    (cd "$REPO" && timeout 60 bash -c "$C" < /dev/null > /dev/null 2>&1) || { PRE_FALHOU="$C"; return 1; }
+  done
+  return 0
+}
+carregar_preflight
+preflight || { echo "ABORTADO: preflight falhou: $PRE_FALHOU"; exit 1; }
+
+# ---------- baseline de testes (falhas pré-existentes) ----------
+mkdir -p "$REPO/.router"
+LOTE_NOME="avulso"
+if [ "${#PLANOS[@]}" -gt 0 ]; then LOTE_NOME="$(basename "${PLANOS[0]}" .md)"; LOTE_NOME="${LOTE_NOME%.plano}"
+elif [ "$(basename "$(dirname "$(dirname "${PEDIDOS[0]}")")")" = .router ]; then LOTE_NOME="$(basename "$(dirname "${PEDIDOS[0]}")")"; fi
+unset ROUTER_BASELINE_FILE
+if baseline_ativo; then
+  BL="$REPO/.router/$LOTE_NOME.baseline"; rm -f "$BL"
+  declare -A CMD_VISTO=(); BL_CMDS=()
+  for P in "${PEDIDOS[@]}"; do
+    C="$(validacao "$P")"
+    [ -n "$C" ] && [ -z "${CMD_VISTO[$C]:-}" ] && { CMD_VISTO[$C]=1; BL_CMDS+=("$C"); }
+  done
+  if [ "${#BL_CMDS[@]}" -gt 0 ] && baseline_gerar "$REPO" "$BL" "${BL_CMDS[@]}"; then
+    export ROUTER_BASELINE_FILE="$BL"
+    [ ! -s "$BL" ] || echo "baseline: $(wc -l < "$BL") falha(s) pré-existente(s) em ${BL#"$REPO"/}"
+  else
+    rm -f "$BL"; echo "AVISO: baseline indisponível (validação sem ids de falha reconhecíveis, timeout ou comando ausente); seguindo sem baseline"
+  fi
+fi
+
 # ---------- nomes únicos e listas que não se cruzam ----------
 declare -A LISTAS=() VISTO=()
 NOMES=()
@@ -97,7 +156,7 @@ fi
 
 # ---------- execução paralela ----------
 mkdir -p "$REPO/.router"
-declare -A PID_NOME=() TENT=() PED=()
+declare -A PID_NOME=() TENT=() PED=() RETRY=()
 for ((i = 0; i < ${#NOMES[@]}; i++)); do PED[${NOMES[$i]}]="${PEDIDOS[$i]}"; TENT[${NOMES[$i]}]=0; done
 FILA=("${NOMES[@]}")
 declare -A PRONTO_EM=()   # nome → SECONDS a partir do qual pode tentar de novo (sem vaga)
@@ -121,6 +180,21 @@ while [ "${#FILA[@]}" -gt 0 ] || [ "$RODANDO" -gt 0 ]; do
   N="${PID_NOME[$FIM]}"; unset "PID_NOME[$FIM]"; RODANDO=$((RODANDO - 1))
   if [ "$COD" -eq 4 ] && [ "${TENT[$N]}" -lt "$TENT_MAX" ]; then
     PRONTO_EM[$N]=$((SECONDS + ESPERA)); FILA+=("$N")
+  elif [ "$COD" -ne 0 ] && [ "$COD" -ne 3 ] && [ "${DESPACHAR_REENVIO:-1}" != 0 ] && [ "${RETRY[$N]:-0}" -eq 0 ]; then
+    # ambiente/falhou_gate sem nenhum diff: reenvia 1 vez (preflight de novo; o worker é refeito)
+    JR="$(grep -E '^\{.*\}$' "$REPO/.router/$N.despacho.out" 2>/dev/null | tail -n 1)"
+    SR="$(printf '%s' "$JR" | jq -r '.status // "ambiente"' 2>/dev/null || echo ambiente)"
+    LR="$(printf '%s' "$JR" | jq -r '.linhas // "+0 -0"' 2>/dev/null || echo '+0 -0')"
+    if { [ "$SR" = ambiente ] || [ "$SR" = falhou_gate ]; } && [ "$LR" = "+0 -0" ]; then
+      if preflight; then
+        RETRY[$N]=1
+        rm -f "${REPO}-wt-router-${N}/.router/$N.rotear.ok"
+        echo "reenviando $N ($SR, 0 linhas de diff): tentativa 2"
+        FILA+=("$N")
+      else
+        echo "sem reenvio de $N: preflight falhou: $PRE_FALHOU"
+      fi
+    fi
   fi
 done
 
@@ -132,11 +206,12 @@ for N in "${NOMES[@]}"; do
   if [ -z "$J" ] || ! printf '%s' "$J" | jq -e 'type=="object"' >/dev/null 2>&1; then
     J="$(jq -nc --arg t "$N" --arg m "executar.sh sem JSON (ver .router/$N.despacho.out)" '{tarefa:$t,status:"ambiente",motivo:$m}')"
   fi
+  J="$(printf '%s' "$J" | jq -c --argjson t "$(( 1 + ${RETRY[$N]:-0} ))" '. + {tentativas:$t}')"
   JSONS+=("$J")
   if [ "$(printf '%s' "$J" | jq -r .status)" = pronto ]; then OK=$((OK + 1)); else FALHA=$((FALHA + 1)); fi
   printf '%s' "$J" | jq -r '[.tarefa, .status, ((.commit // "")[0:7] | if . == "" then "-" else . end), (.linhas // "-"),
       ("risco " + (.risco // "-")), ("rev " + (.revisao // "-")), (if .ler_diff then "LER DIFF" else "" end),
-      (.motivo // "")] | map(select(. != "")) | join(" | ")' | cut -c1-200
+      (if (.tentativas // 1) > 1 then "tentativas=\(.tentativas)" else "" end), (.motivo // "")] | map(select(. != "")) | join(" | ")' | cut -c1-200
 done
 printf '%s\n' "${JSONS[@]}" | jq -s '.' > "$LOTE"
 echo "TOTAL: $OK pronta(s), $FALHA falha(s), $((SECONDS - T0))s | ${LOTE#"$REPO"/}"
@@ -151,6 +226,7 @@ if [ "$FALHA" -gt 0 ] && [ "${DESPACHAR_TRIAR:-1}" != 0 ]; then
     T="$REPO/.router/$N.triagem.json"
     if [ -s "$T" ]; then
       jq -r '"\(.tarefa): \(.categoria) → \(.acao): \(.ajuste_sugerido)"' "$T" | tr '\n' ' ' | sed 's/ $//' | cut -c1-200; echo
+      jq -r '.achados_graves[]? | "  grave: " + .' "$T" | cut -c1-200
       TRIAGENS+=(".router/$N.triagem.json")
     else
       echo "$N: triagem indisponível (ver .router/$N.triagem.out)"

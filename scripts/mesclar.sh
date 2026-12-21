@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Mescla branches router/* numa branch de integração (worktree própria), valida e, se falhar, repara.
-# Uso: bash mesclar.sh --integracao <branch> [--base <ref>] [--validar "<cmd>"] <branch1> [branch2 ...]   (rodar na raiz do repo)
+# Uso: bash mesclar.sh --integracao <branch> [--base <ref>] [--validar "<cmd>"] [--baseline <arq>] <branch1> [branch2 ...]   (rodar na raiz do repo)
 # Nunca toca o checkout principal nem main/master; nunca faz push; nunca usa --no-verify nem desliga hooks.
 # Códigos: 0 tudo ok | 1 conflito, branch inválida, hook recusou ou validação falhou | 2 uso | 3 cota no reparo
+# Baseline: --baseline <arq> | ROUTER_BASELINE_FILE | .router/<lote>.baseline (lote = último trecho do nome da integração, se existir):
+#   falhas de teste que já estão no baseline não reprovam; ROUTER_BASELINE=0 desliga.
 # Env de teste: MESCLAR_REPARAR_BIN (padrão: reparar.sh ao lado; recebe <pedido.md>, roda dentro da worktree, lê CAUSA).
 set -uo pipefail
 LIB_ENTREGUES="$(cd "$(dirname "$0")" && pwd)/lib-entregues.sh"
 REPARAR="${MESCLAR_REPARAR_BIN:-$(dirname "$(realpath "${BASH_SOURCE[0]}")")/reparar.sh}"
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/lib-baseline.sh"
 TRAILER="Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 uso() { echo "uso: mesclar.sh --integracao <branch> [--base <ref>] [--validar \"<cmd>\"] <branch1> [branch2 ...]"; exit 2; }
@@ -16,6 +19,7 @@ while [ $# -gt 0 ]; do
     --integracao) [ $# -ge 2 ] || uso; INTEG="$2"; shift 2 ;;
     --base) [ $# -ge 2 ] || uso; BASE="$2"; shift 2 ;;
     --validar) [ $# -ge 2 ] || uso; VALIDAR="$2"; shift 2 ;;
+    --baseline) [ $# -ge 2 ] || uso; ROUTER_BASELINE_FILE="$2"; shift 2 ;;
     -h|--help) uso ;;
     -*) uso ;;
     *) BRANCHES+=("$1"); shift ;;
@@ -31,6 +35,9 @@ BASE_SHA="$(git -C "$REPO" rev-parse --verify --quiet "$BASE^{commit}")" || { ec
 SAN="$(printf '%s' "$INTEG" | tr -c 'A-Za-z0-9._\n-' '-')"
 WT="${REPO}-wt-integ-${SAN}"
 mkdir -p "$REPO/.router"
+if [ -z "${ROUTER_BASELINE_FILE:-}" ] && [ -f "$REPO/.router/${INTEG##*/}.baseline" ]; then ROUTER_BASELINE_FILE="$REPO/.router/${INTEG##*/}.baseline"; fi
+export ROUTER_BASELINE_FILE
+IGN_ALL=""
 EXCL="$(git -C "$REPO" rev-parse --path-format=absolute --git-path info/exclude)"
 grep -qxF '.router/' "$EXCL" 2>/dev/null || { mkdir -p "$(dirname "$EXCL")"; echo '.router/' >> "$EXCL"; }
 
@@ -57,7 +64,7 @@ for B in "${BRANCHES[@]}"; do
   if git_wt merge-base --is-ancestor "$B" HEAD 2> /dev/null; then
     MESCLADAS+=("$B"); SAIDA+=("✅ $B: já contida"); continue
   fi
-  MOUT="$(git_wt merge --no-ff -m "merge: $B" -m "$TRAILER" "$B" 2>&1 < /dev/null)"; RC=$?
+  MOUT="$(git_wt merge --no-ff -m "chore(router): merge $B" -m "$TRAILER" "$B" 2>&1 < /dev/null)"; RC=$?
   if [ "$RC" -eq 0 ]; then
     MESCLADAS+=("$B"); SAIDA+=("✅ $B: mesclada")
   else
@@ -102,9 +109,17 @@ validar() { # roda as etapas em ordem; para na primeira falha
   local I
   for I in "${!ETAPAS[@]}"; do
     echo "# etapa ${ETAPAS[$I]}: ${CMDS[$I]}" >> "$LOGV"
-    if ! (cd "$WT" && timeout 15m bash -e -o pipefail -c "${CMDS[$I]}" < /dev/null) >> "$LOGV" 2>&1; then
-      ETAPA_FALHOU="${ETAPAS[$I]}"; return 1
+    local SL RC IGN; SL="$(mktemp)"
+    (cd "$WT" && timeout 15m bash -e -o pipefail -c "${CMDS[$I]}" < /dev/null) > "$SL" 2>&1; RC=$?
+    cat "$SL" >> "$LOGV"
+    if [ "$RC" -ne 0 ]; then
+      if [ "$RC" -ne 124 ] && [ "$RC" -ne 127 ] && IGN="$(baseline_so_preexistentes "$SL")"; then
+        IGN_ALL+="$IGN"$'\n'; printf '%s\n' "$IGN" >> "$LOGV"   # só falhas pré-existentes: segue
+      else
+        rm -f "$SL"; ETAPA_FALHOU="${ETAPAS[$I]}"; return 1
+      fi
     fi
+    rm -f "$SL"
   done
   return 0
 }
@@ -164,6 +179,7 @@ else
   fi
 fi
 SAIDA+=("$VAL_TXT")
+while IFS= read -r L; do [ -n "$L" ] && SAIDA+=("⚠️ $L"); done < <(printf '%s' "$IGN_ALL" | sort -u)
 
 # ---- resultado
 FINAL="$(git_wt rev-parse --short HEAD)"

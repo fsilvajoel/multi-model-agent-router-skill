@@ -4,14 +4,14 @@ Padrão de desenvolvimento para **Claude Code**: orquestração inteligente de m
 
 ## O Conceito
 
-**Você** (Claude) é o tech lead. **Workers** (Nemotron, Muse, Flint) são modelos especializados e rápidos via OpenRouter. Claude recorta tarefas, escreve pedidos precisos, valida com gates mecânicos e integra o resultado. Resultado: mantém qualidade, economiza tokens.
+**Você** (Claude) é o tech lead. **Workers** (Nemotron, GLM, Flint) são modelos especializados e rápidos via OpenRouter. Claude recorta tarefas, escreve pedidos precisos, valida com gates mecânicos e integra o resultado. Resultado: mantém qualidade, economiza tokens.
 
 ```
 ┌─────────────────────────────────────────────────────┐
 │  Tarefa → Claude recorta/escreve pedido             │
 │  ├─ Arquiteto (Nemotron)  → ADR, schema, contratos │
-│  ├─ Construtor (Muse)     → código + testes        │
-│  ├─ Reparador (Flint)     → build, lint, tipos     │
+│  ├─ Construtor (Ultra)    → código + testes        │
+│  ├─ Reparador (3.5 Super)→ build, lint, tipos     │
 │  └─ Revisor (Nemotron)    → audita o diff          │
 │  ↓                                                   │
 │  Gates mecânicos + commit automático                │
@@ -106,9 +106,9 @@ bash ./scripts/tel-claude.sh --desde-marca meu-lote --registrar meu-lote
 |-------|------|-------|
 | **Recorte** | Claude | Leia projeto em `docs/projetos.md`, defina lista de arquivos por tarefa |
 | **Plano** | Claude | Escreva `.router/lote.plano.md` com objetivos, arquivos, critérios, validação |
-| **Despache** | CLI | `despachar.sh` cria branches, chama workers em paralelo (até 6) |
+| **Despache** | CLI | `despachar.sh` cria branches, chama workers em paralelo (até 10) |
 | **Auditoria** | Autom. | Gates (`auditar.sh`): typecheck, tests, lint, sem segredos no diff |
-| **Reparo** | Autom. | Falhou? `reparar.sh` até 4 rodadas (Flint conserta) |
+| **Reparo** | Autom. | Falhou? `reparar.sh` até 4 rodadas (o reparador conserta) |
 | **Revisão** | Worker | Revisor (Nemotron) lê diff, retorna achados (fase 2: ainda em pilot) |
 | **Integração** | CLI | `mesclar.sh` combina branches, resolve conflitos, valida |
 | **Relatório** | CLI | `tel-resumo.sh` gera resumo pra CEO (Joel lê no celular) |
@@ -118,9 +118,9 @@ bash ./scripts/tel-claude.sh --desde-marca meu-lote --registrar meu-lote
 | Tier | Quando | Quem |
 |------|--------|------|
 | **DIRETO** | ≤40 linhas, ≤2 arquivos, sem teste novo; ou sensível/produção | Claude, sem worker |
-| **CONSTRUTOR** | 40–300 linhas, ≥3 arquivos, teste novo | Muse Ember |
-| **REPARADOR** | Falha no build/lint/typecheck | Flint |
-| **COMPLETO** | Contrato/schema novo, migração, módulo novo, >300 linhas | Nemotron → Muse → Flint |
+| **CONSTRUTOR** | 40–300 linhas, ≥3 arquivos, teste novo | Nemotron Ultra |
+| **REPARADOR** | Falha no build/lint/typecheck | Nemotron 3.5 Super |
+| **COMPLETO** | Contrato/schema novo, migração, módulo novo, >300 linhas | Arquiteto → construtor → reparador |
 
 ## Modelos & Papéis
 
@@ -128,8 +128,8 @@ bash ./scripts/tel-claude.sh --desde-marca meu-lote --registrar meu-lote
 |-------|--------|-----|---------|
 | `arquiteto` | Nemotron Ultra | ADR, PRD, RFC, schema, contratos | código (só pseudocódigo) |
 | `redator` | Nemotron 3.5 | docs já decididas | decisão arquitetural |
-| `construtor` | Muse Ember 1.1 | código produção + testes | redesenhar arquitetura |
-| `reparador` | Flint 1.1 | build/lint/tipos/testes | feature nova |
+| `construtor` | Nemotron 3 Ultra | código produção + testes | redesenhar arquitetura |
+| `reparador` | Nemotron 3.5 Super | build/lint/tipos/testes | feature nova |
 | `revisor` | Nemotron Ultra | audita diff, achados | escrever código |
 
 > Chaves OpenRouter: em `~/.claude/settings.local.json` (`OPENROUTER_API_KEY`, `OPENROUTER_SITE_URL`, `OPENROUTER_SITE_NAME`). Modelos grátis podem guardar prompts — **sem dados sensíveis**.
@@ -212,7 +212,7 @@ bash scripts/rotear.sh "Rascunha ADR para filas assíncronas no pilla" arquiteto
 
 # 2. Leia ADR, refine
 # 3. Plano com 3–4 tarefas
-# 4. Despache (Muse implementa)
+# 4. Despache (o construtor implementa)
 bash scripts/despachar.sh .router/arquitetura.plano.md
 ```
 

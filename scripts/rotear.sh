@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manda um worker externo (modelo grátis do OpenRouter, via Claude Code em modo -p) executar o pedido de um arquivo.
-# Quem chama (o Claude orquestrador) preenche antes o pedido a partir de references/modelo-pedido.md.
+# Quem chama (o Claude orquestrador) preenche antes o pedido a partir de docs/modelo-pedido.md.
 # O worker CRIA e ALTERA arquivos do repositório e pode rodar comandos (Bash livre, inclusive ctx7),
 # mas o pedido proíbe commit/push e mexer fora da lista de arquivos.
 #
@@ -25,7 +25,7 @@ set -uo pipefail
 
 PEDIDO="${1:-}"
 PAPEL="${2:-}"
-MAX_SLOTS=6
+MAX_SLOTS=10
 RAM_MIN_MB=600
 T_INI=$SECONDS
 AQUI="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
@@ -53,7 +53,7 @@ if [ -z "$PAPEL" ] || [ "${#MODELOS_PAPEL[@]}" -eq 0 ]; then
 fi
 
 if [ -z "$PEDIDO" ] || [ ! -f "$PEDIDO" ]; then
-  echo "ERRO: informe o arquivo do pedido (recebi '${PEDIDO}'). Preencha-o a partir de references/modelo-pedido.md."
+  echo "ERRO: informe o arquivo do pedido (recebi '${PEDIDO}'). Preencha-o a partir de docs/modelo-pedido.md."
   exit 1
 fi
 if ! command -v claude >/dev/null 2>&1; then echo "ERRO: o Claude Code (claude) não está instalado."; exit 1; fi
@@ -75,7 +75,7 @@ for M in "${ROTEAR_MODELO:-}" "${MODELOS_PAPEL[@]}"; do
 done
 MODELO="${CANDS[0]:-${MODELOS_PAPEL[0]}}"
 
-# Chaves: OPENROUTER_API_KEY, OPENROUTER_API_KEY_2 ... _8 (só os 6 primeiros slots rodam ao mesmo tempo), no ambiente ou no topo do ~/.bashrc.
+# Chaves: OPENROUTER_API_KEY, OPENROUTER_API_KEY_2 ... (até 10 slots; com menos chaves, rodízio), no ambiente ou no topo do ~/.bashrc.
 # Shell não interativo não carrega o resto do .bashrc, então lê só as linhas de export.
 ler_chave() {
   local NOME="$1" VALOR="${!1:-}"
@@ -179,6 +179,7 @@ rodar() {
   ANTHROPIC_API_KEY="" \
   ANTHROPIC_DEFAULT_SONNET_MODEL="$MODELO" \
   ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODELO" \
+  ANTHROPIC_DEFAULT_OPUS_MODEL="$MODELO" \
   CONTEXT7_API_KEY="$CTX7_KEY" \
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
   timeout 20m claude -p "$INSTRUCAO" --bare "${CONTEXTO[@]}" \

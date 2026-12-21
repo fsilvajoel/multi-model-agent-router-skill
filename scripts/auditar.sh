@@ -3,9 +3,10 @@
 # Uso: bash auditar.sh <pedido.md>   (rodar na raiz do repositório)
 # Gates: a) arquivos fora de "Pode criar ou alterar"; b) padrões proibidos em linhas adicionadas / teste removido;
 #        c) comando de "Como validar" (timeout 15 min; saída em .router/<nome>.audit.log); d) digest do diff e risco.
-# Stdout <= 15 linhas. Códigos: 0 ok | 1 algum gate falhou | 2 uso/ambiente (pedido, git ou comando de validação ausente: exit 127, 1ª linha "comando de validação não encontrado: <cmd>")
+# Stdout <= 15 linhas. Baseline (ROUTER_BASELINE_FILE): falhas já existentes na base não reprovam (ROUTER_BASELINE=0 desliga). Códigos: 0 ok | 1 algum gate falhou | 2 uso/ambiente (pedido, git ou comando de validação ausente: exit 127, 1ª linha "comando de validação não encontrado: <cmd>")
 set -uo pipefail
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/lib-pedido.sh"
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/lib-baseline.sh"
 
 PEDIDO="${1:-}"
 [ -n "$PEDIDO" ] && [ -f "$PEDIDO" ] || { echo "uso: auditar.sh <pedido.md> (na raiz do repo)"; exit 2; }
@@ -98,10 +99,17 @@ if [ "$COD" -eq 127 ]; then   # comando inexistente: problema de ambiente, não 
   echo "AUDITORIA $NOME: AMBIENTE (validação com exit 127; log: $LOG)"
   exit 2
 fi
+IGN=""
+if [ "$COD" -ne 0 ] && [ "$COD" -ne 124 ]; then   # só falhas pré-existentes (baseline) não reprovam
+  if IGN="$(baseline_so_preexistentes "$LOG")"; then
+    printf '%s\n' "$IGN" >> "$LOG"; COD=0
+    while IFS= read -r L; do SAI+=("⚠️ $L"); done <<< "$IGN"
+  fi
+fi
 if [ "$E2E_ADIADO" -eq 1 ]; then
   SAI+=("⏭ e2e adiado para o fim do lote (não rodado nesta tarefa)")
 elif [ "$COD" -eq 0 ]; then
-  SAI+=("✅ validação passou ($((SECONDS - T0))s)")
+  SAI+=("✅ validação passou$([ -n "$IGN" ] && echo ' (só falhas pré-existentes)') ($((SECONDS - T0))s)")
 else
   FALHOU=1
   [ "$COD" -eq 124 ] && MOT="estourou 15 min" || MOT="código $COD"

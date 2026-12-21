@@ -18,7 +18,10 @@ Em toda seção: o que está em "Sensíveis" nunca entra no pedido nem vai a nen
   - tom acolhedor, sem culpa, frases curtas;
   - respostas numeradas 1/2/3;
   - lembrete em até 3 toques; "Fiz" cancela os próximos.
-- **Validação:** `pytest`.
+- **Validação:** `pytest`. Teste de migração: o `validar` usa o banco de dev em `localhost:5433` e `alembic upgrade heads` (plural: há 2 cabeças por causa do Procrastinate; `upgrade head` falha).
+- **Preflight:**
+  - `pg_isready -h localhost -p 5433`
+  - `.venv/bin/alembic heads`
 - **ADR:** mande ler `.claude/skills/nova-adr/SKILL.md`, exceto o passo de commit.
 - **Specs:** OpenSpec. Regras e formato em `openspec/config.yaml` e nas specs vigentes em `openspec/specs/`.
 - **Commit:** em pt-BR, dizendo o que mudou. O CLAUDE.md do projeto não detalha formato.
