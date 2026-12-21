@@ -11,7 +11,10 @@ export HOME="$T/home"; mkdir -p "$HOME/.cache/multi-model-agent-router" "$T/bin"
 export OPENROUTER_API_KEY="chave-falsa-de-teste" ROTEAR_ESPERA=0 STUB_DIR="$T/stub"
 export PATH="$T/bin:$PATH"
 M1=nvidia/nemotron-3-ultra-550b-a55b:free; M2=nvidia/nemotron-3.5-super-vl:free
-M3=meta/muse-ember-1.1:free; M4=recursive/flint-v1.1:free
+M3=ficticio/construtor:free; M4=ficticio/outro:free
+# conf própria do teste: não depende dos modelos escolhidos em scripts/modelos.conf
+export ROTEAR_MODELOS_CONF="$T/modelos.conf"
+printf 'construtor %s\nconstrutor %s\nrevisor %s\nrevisor %s\nrevisor %s\n' "$M3" "$M2" "$M1" "$M3" "$M4" > "$ROTEAR_MODELOS_CONF"
 
 # claude falso: comportamento por modelo em $STUB_DIR/<slug com / -> _>: ok | cota | indisp | falha
 cat > "$T/bin/claude" <<'STUB'

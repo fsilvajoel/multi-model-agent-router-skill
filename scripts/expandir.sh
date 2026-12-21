@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Expande um PLANO curto (references/plano.md) em pedidos completos (references/modelo-pedido.md).
+# Expande um PLANO curto (docs/plano.md) em pedidos completos (docs/modelo-pedido.md).
 # Uso: bash expandir.sh <plano.md> [--saida <dir>] [--repo <dir>]
 #   Saída padrão: <repo>/.router/<lote>/<tarefa>.md. Nada é gerado se o plano for inválido.
 # Códigos: 0 ok | 1 plano inválido | 2 uso
-# Env: EXPANDIR_CTX7_BIN (padrão ctx7), EXPANDIR_PROJETOS (padrão references/projetos.md),
+# Env: EXPANDIR_CTX7_BIN (padrão ctx7), EXPANDIR_PROJETOS (padrão docs/projetos.md),
 #      EXPANDIR_CACHE (padrão ~/.cache/multi-model-agent-router/ctx7).
 # Só lê o plano, os manifestos e os arquivos de referência (nunca .env nem chaves).
 # shellcheck disable=SC2016,SC2015
 set -uo pipefail
 AQUI="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
-PROJETOS="${EXPANDIR_PROJETOS:-$AQUI/../references/projetos.md}"
+PROJETOS="${EXPANDIR_PROJETOS:-$AQUI/../docs/projetos.md}"
 CTX7="${EXPANDIR_CTX7_BIN:-ctx7}"
 CACHE="${EXPANDIR_CACHE:-$HOME/.cache/multi-model-agent-router/ctx7}"
 # shellcheck source=/dev/null
@@ -63,6 +63,7 @@ while IFS= read -r LINHA || [ -n "$LINHA" ]; do
   if [ "$EM_CAB" -eq 1 ]; then
     if [[ "$LINHA" =~ ^#[[:space:]]*[Ll]ote:[[:space:]]*(.+)$ ]]; then LOTE="$(trim "${BASH_REMATCH[1]}")"; CAB_CAMPO=""
     elif [[ "$LINHA" =~ ^[Pp]rojeto:[[:space:]]*(.*)$ ]]; then PROJ_PLANO="$(trim "${BASH_REMATCH[1]}")"; CAB_CAMPO=""
+    elif [[ "$LINHA" =~ ^[Pp]reflight:[[:space:]]*(.*)$ ]]; then CAB_CAMPO=""   # lido pelo despachar.sh
     elif [[ "$LINHA" =~ ^[Cc]ontexto:[[:space:]]*(.*)$ ]]; then CONTEXTO_LOTE="$(trim "${BASH_REMATCH[1]}")"; CAB_CAMPO=ctx
     elif [ -z "$(trim "$LINHA")" ]; then CAB_CAMPO=""
     elif [ "$CAB_CAMPO" = ctx ]; then CONTEXTO_LOTE+=" $(trim "$LINHA")"
@@ -284,7 +285,7 @@ gerar() {
     echo; echo "## Objetivo"; echo "$OBJ"
     echo; echo "## Contexto mínimo"
     [ -n "$CONTEXTO_LOTE" ] && echo "$CONTEXTO_LOTE" && echo
-    if [ -n "$RESUMO_PROJ" ]; then echo "Regras do projeto ($PROJ), de references/projetos.md:"; printf '%s\n' "$RESUMO_PROJ"
+    if [ -n "$RESUMO_PROJ" ]; then echo "Regras do projeto ($PROJ), de docs/projetos.md:"; printf '%s\n' "$RESUMO_PROJ"
     else echo "Projeto sem seção em projetos.md: leia CLAUDE.md e AGENTS.md na raiz do repositório antes de começar."; fi
     echo; echo "## Leia antes"
     if [ -n "${T_referencia[$T]:-}" ]; then

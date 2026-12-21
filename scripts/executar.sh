@@ -151,6 +151,7 @@ auditar() { # 0 ok, 1 falhou, 2 ambiente; guarda a saída e o risco
 reparar() { # $1 = causa; devolve o código do reparar.sh
   local OUT C
   OUT="$(CAUSA="${1:0:3000}" bash "$REPARAR" "$PW" 2>&1)"; C=$?
+  REP_OUT="$OUT"
   printf '## reparar (%s)\n%s\n' "$C" "$OUT" >> "$LOGX"
   return "$C"
 }
@@ -160,10 +161,12 @@ mapa_reparo() { # código do reparar.sh ≠ 0 → finaliza
     4) finalizar sem_vaga "sem vaga no reparo" ;;
     5) finalizar falhou_gate "reparo travado: $2" ;;
     6) finalizar falhou_gate "reparo esgotou 4 rodadas: $2" ;;
+    7) finalizar erro_de_plano "$(printf '%s\n' "$REP_OUT" | sed -nE 's/^reparar [^:]*: erro_de_plano: //p' | head -n 1)" ;;
     *) finalizar ambiente "reparar.sh devolveu $1" ;;
   esac
 }
-NFIX=0
+REP_OUT=""
+NFIX=0; CORR_TIMEOUT=0
 corrigir() { # $1 = título, $2 = texto. Pedido de reparo direto ao reparador (reparar.sh só age com validação falhando).
   NFIX=$((NFIX + 1))
   local F=".router/${NOME}-corr${NFIX}.md" OUT C
@@ -183,8 +186,9 @@ corrigir() { # $1 = título, $2 = texto. Pedido de reparo direto ao reparador (r
     echo; echo "## Resposta final"
     echo 'Só uma linha JSON: {"arquivos":[...],"validacao":"ok|falhou","resumo":"≤2 frases"}'
   } > "$F"
-  OUT="$(bash "$ROTEAR" "$F" reparador 2>&1)"; C=$?
+  OUT="$(ROTEAR_SEM_RETRY_TIMEOUT=1 bash "$ROTEAR" "$F" reparador 2>&1)"; C=$?
   printf '## rotear reparador %s (%s)\n%s\n' "$F" "$C" "$OUT" >> "$LOGX"
+  printf '%s' "$OUT" | grep -q 'último código 124' && CORR_TIMEOUT=1
   case "$C" in 0) ;; 3) finalizar cota "cota ao corrigir $1" ;; 4) finalizar sem_vaga "sem vaga ao corrigir $1" ;;
     1) finalizar ambiente "rotear (reparador) ambiente" ;; *) return 1 ;; esac
 }
@@ -277,9 +281,13 @@ case "$C" in
   3) finalizar cota "cota no revisor" ;; 4) finalizar sem_vaga "sem vaga no revisor" ;;
   8) REVISAO=reprovado; finalizar falhou_revisao "diff com segredo/.env (revisor não chamado)" ;;
   1)
+    if [ "${ROUTER_ESCALAR_GRAVE:-1}" != 0 ]; then   # achado grave de design/contrato/segurança não vai ao reparador
+      GD="$(achados_graves_design ".router/$NOME.achados.json")"
+      [ -z "$GD" ] || finalizar falhou_revisao "achado grave de design/contrato/segurança (escalar): $(printf '%s' "$GD" | head -n 1 | cut -c1-140)"
+    fi
     prog "revisão reprovou → corrigir achados"
     ACH="$(achados)"
-    corrigir "achados da revisão" "$ACH" || finalizar falhou_revisao "reparador falhou nos achados: $(printf '%s' "$ACH" | head -n 1 | cut -c1-150)"
+    corrigir "achados da revisão" "$ACH" || finalizar falhou_revisao "reparador falhou nos achados$([ "$CORR_TIMEOUT" -eq 1 ] && echo ' (timeout, sem repetir)'): $(printf '%s' "$ACH" | head -n 1 | cut -c1-120)"
     gate
     revisar; C=$?
     case "$C" in

@@ -202,7 +202,7 @@ cd "$R" || exit 1
 OUT="$(FAKE_SLEEP=2 FAKE_ROTEAR_SEQ_d3="4 0" DESPACHAR_ESPERA=1 bash "$DESPACHAR" "$TMP/lote" 2>&1)"; RC=$?
 while IFS= read -r L; do echo "     | $L"; done <<< "$OUT"
 checa "exit 0, 3 prontas" "[ $RC -eq 0 ] && printf '%s' \"\$OUT\" | grep -q 'TOTAL: 3 pronta(s), 0 falha(s)'"
-checa "saída compacta (≤ 5 linhas)" "[ \$(printf '%s\n' \"\$OUT\" | wc -l) -le 5 ]"
+checa "saída compacta (≤ 6 linhas, com o aviso de baseline)" "[ \$(printf '%s\n' \"\$OUT\" | wc -l) -le 6 ]"
 LOTE="$(find "$R/.router" -maxdepth 1 -name 'lote-*.json' | head -n 1)"
 checa "lote-<data>.json com 3 JSONs prontos" "[ -n '$LOTE' ] && [ \"\$(jq '[.[] | select(.status==\"pronto\")] | length' '$LOTE')\" = 3 ]"
 checa "rodou em paralelo (3 workers ao mesmo tempo)" "[ \"\$(sort -n '$FAKE_EST/concorrencia' | tail -n 1)\" -ge 3 ]"

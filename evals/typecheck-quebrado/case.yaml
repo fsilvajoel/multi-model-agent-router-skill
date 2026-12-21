@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: typecheck-quebrado
 expected_outcome: |
-  Erro de tipo consertado pelo Flint (papel reparador) após o Claude identificar a causa provável, em no máximo 4 rodadas, sem apagar teste nem usar any/ts-ignore.
+  Erro de tipo consertado pelo modelo do papel reparador após o Claude identificar a causa provável, em no máximo 4 rodadas, sem apagar teste nem usar any/ts-ignore.

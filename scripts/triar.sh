@@ -5,10 +5,13 @@
 #   Para cada tarefa que NÃO está "pronto"/"ok": junta o JSON + trechos dos logs (worktree e repo), remove segredos,
 #   limita a ~15 KB e chama `claude -p` sem ferramentas (1 turno). Grava .router/<nome>.triagem.json ao lado do resultado.
 #   status cota/sem_vaga: triagem local, sem chamar o modelo (não gasta limite).
+#   falhou_revisao com achado grave de design/contrato/segurança (ou o reparador já falhou/estourou o tempo nos achados):
+#   triagem local → escalar_joel, com "achados_graves" no JSON (1 linha por achado); nunca vai ao reparo. ROUTER_ESCALAR_GRAVE=0 desliga.
 # Saída: ≤ 5 linhas por tarefa. Códigos: 0 ok | 1 nada para triar | 2 uso | 3 falha ao chamar o modelo.
 # Env: TRIAR_CLAUDE_BIN (padrão claude), TRIAR_MAX_BYTES (padrão 15000).
 # shellcheck disable=SC2015,SC2012
 set -uo pipefail
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/lib-pedido.sh"
 CLAUDE="${TRIAR_CLAUDE_BIN:-claude}"
 MAXB="${TRIAR_MAX_BYTES:-15000}"
 
@@ -60,7 +63,7 @@ trecho() { # <arquivo> <título> <linhas> <bytes>: acrescenta a $COLETA a cauda 
 }
 
 SISTEMA='Você é um triador de falhas de build/testes. Responda SOMENTE com um objeto JSON em uma linha, sem markdown e sem texto extra.'
-ENUM_CAT='pedido_vago|bug_modelo|ambiente|teste_fraco|conflito|cota|outro'
+ENUM_CAT='erro_de_plano|pedido_vago|bug_modelo|ambiente|teste_fraco|conflito|cota|outro'
 ENUM_ACAO='reenviar_com_ajuste|reparar|claude_direto|escalar_joel'
 
 NOK=0; NFALHA_MODELO=0; NTRIADAS=0
@@ -86,6 +89,36 @@ for R in "${ARQS[@]}"; do
     echo "$NOME [$STATUS]: cota -> claude_direto (triagem local, sem modelo)"
     echo "  salvo: $SAIDAJ"
     continue
+  fi
+
+  # erro_de_plano: erro em arquivo fora da lista da tarefa (reparar.sh exit 7); o pedido é que está mal recortado (triagem local, sem modelo)
+  if [ "$STATUS" = erro_de_plano ]; then
+    MOT="$(jq -r '.motivo // "erro em arquivo fora da lista; restrinja o validar"' "$R")"
+    J="$(jq -nc --arg t "$NOME" --arg c "$MOT" \
+      '{tarefa:$t,causa_raiz:$c,categoria:"erro_de_plano",acao:"reenviar_com_ajuste",ajuste_sugerido:"Restrinja o comando de Como validar aos arquivos da lista (ou inclua o arquivo na lista); não chamar reparar.sh."}')"
+    printf '%s\n' "$J" > "$SAIDAJ"; NOK=$((NOK + 1))
+    echo "$NOME [$STATUS]: erro_de_plano -> reenviar_com_ajuste (triagem local, sem modelo)"
+    echo "  causa: $MOT"
+    echo "  salvo: $SAIDAJ"
+    continue
+  fi
+
+  # falhou_revisao: decisão de design/contrato/segurança é do Joel, não do reparador (triagem local, sem modelo)
+  if [ "$INTEG" -eq 0 ] && [ "$STATUS" = falhou_revisao ] && [ "${ROUTER_ESCALAR_GRAVE:-1}" != 0 ]; then
+    AJ=""; for D in "$BASEDIR" "${WT:+$WT/.router}"; do [ -n "$D" ] && [ -f "$D/$NOME.achados.json" ] && { AJ="$D/$NOME.achados.json"; break; }; done
+    GD=""; [ -n "$AJ" ] && GD="$(achados_graves_design "$AJ")"
+    REPFALHOU=0; jq -e '(.motivo // "") | test("reparador falhou|timeout|achado grave")' "$R" >/dev/null 2>&1 && REPFALHOU=1
+    if [ -n "$GD" ] || { [ "$REPFALHOU" -eq 1 ] && [ -n "$AJ" ]; }; then
+      [ -n "$GD" ] || GD="$(achados_graves_todos "$AJ")"
+      [ -n "$GD" ] || GD="$(jq -r '.motivo // "revisão reprovou"' "$R")"
+      J="$(jq -nc --arg t "$NOME" --arg g "$GD" --arg c "revisão reprovou com achado grave de design/contrato/segurança, ou o reparador já falhou" \
+        '{tarefa:$t,causa_raiz:$c,categoria:"bug_modelo",acao:"escalar_joel",ajuste_sugerido:"Decisão do Joel; não chamar reparar.sh.",achados_graves:($g | split("\n") | map(select(. != "")) | .[0:10])}')"
+      printf '%s\n' "$J" > "$SAIDAJ"; NOK=$((NOK + 1))
+      echo "$NOME [$STATUS]: bug_modelo -> escalar_joel (triagem local, sem reparo)"
+      printf '%s\n' "$GD" | head -n 10 | sed 's/^/  grave: /'
+      echo "  salvo: $SAIDAJ"
+      continue
+    fi
   fi
 
   # ---------- coleta ----------

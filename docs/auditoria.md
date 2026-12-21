@@ -17,7 +17,7 @@ Ajuste trivial (nome, import, typo) o Claude corrige direto, sem nova rodada.
 1. **Escopo**: mexeu só nos arquivos da lista? Reverta o que estiver fora. Se o diff incluir teste que descreve um contrato antigo, o worker pode ter deixado passar a quebra (caso real: teste C29 do schema de `/health`). Procure teste que importe o que mudou: `grep -rl "<nome do export alterado>" apps packages --include=*.test.ts`.
 2. **Validação e consumidores**: rode o comando de validação **e os testes de cada consumidor** do que mudou. Mudou schema, tipo ou função exportada de um pacote? Rode também os testes dos pacotes que o importam, não só o pacote editado.
 3. **Qualidade**: segue as convenções do projeto; sem código duplicado nem morto; nomes consistentes; tipagem forte; arquitetura respeitada; sem complexidade desnecessária; **nenhuma API inventada** (na dúvida, `ctx7 docs`); compila; testes e lint passam.
-4. **Regras que costumam escapar** do projeto em `references/projetos.md`.
+4. **Regras que costumam escapar** do projeto em `docs/projetos.md`.
 5. **Resposta JSON do worker** (arquivos, criterios, ctx7, validacao, resumo): confira se `arquivos` bate com o `git status` e se há consultas ctx7 para as bibliotecas usadas.
 
 ## Telemetria da auditoria

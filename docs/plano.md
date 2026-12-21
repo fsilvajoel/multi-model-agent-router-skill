@@ -35,6 +35,7 @@ validar: pnpm --filter @pilla/api typecheck
 ```
 
 - Cabeçalho (antes do primeiro `##`): `# Lote:` (obrigatório, vira o nome do diretório), `Projeto:` (nome da seção de `projetos.md`; sem ele, usa o nome do diretório do repo), `Contexto:` (1 a 3 linhas, vale para todas as tarefas).
+- `Preflight:` (opcional, repetível, 1 comando por linha): checagens do ambiente do gate, rodadas na raiz do repo por `despachar.sh` **antes de criar worktrees** (ex.: `Preflight: pg_isready -h localhost -p 5433`, `Preflight: .venv/bin/alembic heads`). Sem o campo, usa o item `**Preflight:**` da seção do projeto em `projetos.md` (sub-itens com o comando entre crases). Falhou: `ABORTADO: preflight falhou: <cmd>`, exit 1, nada é criado. `ROUTER_PREFLIGHT=0` desliga. O `validar` de migração de projeto com banco deve usar o mesmo ambiente (theia: `alembic upgrade heads`, plural).
 - Por tarefa (`## <nome>`, só letras, números, `.`, `_`, `-`): `papel:` (padrão `construtor`) e `commit:` (padrão `feat: <nome>`), na mesma linha separados por ` | ` ou em linhas próprias; `objetivo:`, `arquivos:` (separados por vírgula; vira a lista fechada), `referencia:` (opcional), `criterios:` (lista com `-`), `validar:` (comando exato; uma linha, use `&&`).
 
 ## O que o script faz
@@ -58,3 +59,5 @@ Saída: até 8 linhas (pedidos, tamanhos, ctx7, projeto, avisos). Códigos: 0 ok
 ## Triagem de falhas (`triar.sh`)
 
 Falhou? Não leia log. `bash scripts/triar.sh .router/ [--modelo haiku|sonnet]` junta resultado + trechos de log (sem segredos, até 15 KB) por tarefa falha, pergunta a um Claude barato (`claude -p`, sem ferramentas, 1 turno) e imprime até 5 linhas por tarefa: categoria (`pedido_vago|bug_modelo|ambiente|teste_fraco|conflito|cota|outro`) e ação (`reenviar_com_ajuste|reparar|claude_direto|escalar_joel`). Grava `.router/<nome>.triagem.json`. Cota/sem vaga: triagem local, sem chamar o modelo. Códigos: 0 ok, 1 nada para triar, 2 uso, 3 falha ao chamar o modelo. Env: `TRIAR_CLAUDE_BIN`, `TRIAR_MAX_BYTES`.
+
+`falhou_revisao` com achado grave de design/contrato/segurança (ou reparador que já falhou/estourou o tempo nos achados) vira `escalar_joel` local (sem modelo, sem `reparar.sh`), com `achados_graves` no JSON e 1 linha `grave:` por achado. Só texto/lint continua indo ao reparo. `ROUTER_ESCALAR_GRAVE=0` desliga.

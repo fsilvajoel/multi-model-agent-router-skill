@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Custo do lado Claude, lido das sessões do Claude Code (só números, nunca conteúdo).
 # Uso: tel-claude.sh [--sessao <id|caminho>] [--desde <ISO>|--desde-marca <nome>] [--registrar <tarefa>]
+#      Sem --sessao: $CLAUDE_CODE_SESSION_ID → pasta do cwd → ancestrais → raiz do repo → worktrees <repo>-wt*; nada achado = aviso e exit 0.
 #      tel-claude.sh --marca <nome>     (grava marcador com o instante atual)
 # Env: CLAUDE_PROJECTS_DIR (padrão ~/.claude/projects), TEL_DIR (padrão ~/.cache/multi-model-agent-router)
 # Custo equivalente (tokens de entrada) = input + 1.25*cache_write + 0.1*cache_read + 5*output.
@@ -26,13 +27,34 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+codifica() { printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
+mais_novo() { ls -t "$1"/*.jsonl 2>/dev/null | head -1; }   # transcript mais recente de uma pasta de projeto
+achar_auto() { # sem --sessao: id da sessão no ambiente → cwd → ancestrais → raiz do repo (worktrees) → worktrees irmãs
+  local D F ID="${CLAUDE_CODE_SESSION_ID:-}" CUR RAIZ PRE
+  [[ "$ID" =~ ^[A-Za-z0-9-]+$ ]] && { F="$(ls "$PROJ"/*/"$ID.jsonl" 2>/dev/null | head -1)"; [ -n "$F" ] && { echo "$F"; return; }; }
+  CUR="$(pwd -P)"
+  while :; do
+    F="$(mais_novo "$PROJ/$(codifica "$CUR")")"; [ -n "$F" ] && { echo "$F"; return; }
+    [ "$CUR" = / ] && break; CUR="$(dirname "$CUR")"
+  done
+  RAIZ="$(git rev-parse --git-common-dir 2>/dev/null)" && RAIZ="$(cd "$RAIZ/.." 2>/dev/null && pwd -P)"
+  if [ -n "$RAIZ" ]; then
+    F="$(mais_novo "$PROJ/$(codifica "$RAIZ")")"; [ -n "$F" ] && { echo "$F"; return; }
+    PRE="$(codifica "$RAIZ")-wt"   # worktrees <repo>-wt-*: o mais recente entre elas
+    F="$(ls -t "$PROJ"/"$PRE"*/*.jsonl 2>/dev/null | head -1)"; [ -n "$F" ] && { echo "$F"; return; }
+  fi
+}
 if [ -n "$SESSAO" ] && [ -f "$SESSAO" ]; then ARQ="$SESSAO"
+elif [ -n "$SESSAO" ]; then
+  ARQ="$PROJ/$(codifica "$(pwd)")/$SESSAO.jsonl"; [ -f "$ARQ" ] || ARQ="$(ls "$PROJ"/*/"$SESSAO.jsonl" 2>/dev/null | head -1)"
+  [ -n "${ARQ:-}" ] && [ -f "$ARQ" ] || { echo "sessão não encontrada: $SESSAO" >&2; exit 1; }
 else
-  DIRP="$PROJ/$(pwd | sed 's/[^A-Za-z0-9]/-/g')"
-  if [ -n "$SESSAO" ]; then ARQ="$DIRP/$SESSAO.jsonl"; [ -f "$ARQ" ] || ARQ="$(ls "$PROJ"/*/"$SESSAO.jsonl" 2>/dev/null | head -1)"
-  else ARQ="$(ls -t "$DIRP"/*.jsonl 2>/dev/null | head -1)"; fi
+  ARQ="$(achar_auto)"
+  if [ -z "$ARQ" ]; then   # degrada: sem custo Claude, mas não quebra o fluxo (ex.: despacho conduzido por subagente em outra pasta)
+    echo "AVISO: sessão Claude não localizada (cwd $(pwd)); telemetria Claude indisponível. Use --sessao <id|arquivo.jsonl> (subagente: transcript em ~/.claude/projects/*/<sessão>.jsonl)" >&2
+    exit 0
+  fi
 fi
-[ -n "${ARQ:-}" ] && [ -f "$ARQ" ] || { echo "sessão não encontrada" >&2; exit 1; }
 SUBDIR="${ARQ%.jsonl}/subagents"
 SUBS=(); [ -d "$SUBDIR" ] && while IFS= read -r f; do SUBS+=("$f"); done < <(find "$SUBDIR" -maxdepth 1 -name '*.jsonl' | sort)
 

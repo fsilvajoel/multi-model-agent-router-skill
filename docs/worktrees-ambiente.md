@@ -7,7 +7,7 @@ O Claude dispara **uma** chamada em segundo plano e recebe a tarefa commitada nu
 ```bash
 # um pedido
 bash ~/.claude/skills/multi-model-agent-router/scripts/executar.sh .router/<nome>.md [--base <ref>] [--repo <dir>]
-# lote (arquivos ou um diretório), até 6 em paralelo; aborta se as listas de arquivos se cruzam
+# lote (arquivos ou um diretório), até 10 em paralelo; aborta se as listas de arquivos se cruzam
 bash ~/.claude/skills/multi-model-agent-router/scripts/despachar.sh .router/a.md .router/b.md [--base <ref>]
 ```
 
@@ -33,18 +33,18 @@ cd ~/code/<projeto>-wt-router-<nome> && pnpm install --frozen-lockfile --prefer-
 
 Ao terminar, e depois que o Joel revisar: `git worktree remove --force <caminho>` e `git worktree prune`. A branch `router/<nome>` fica, com os commits, para revisão. Sem `.env.test`, a worktree fica sem nenhum `.env`: se a validação depender de variáveis, você roda a validação por conta própria depois do worker.
 
-Instalar as dependências em cada worktree custa RAM e disco. Com ~4 GB livres, 3 worktrees com `pnpm install` em paralelo funcionou; o teto de workers é 6 (CLAUDE.md global), mas com worktrees faça em lotes de 3.
+Instalar as dependências em cada worktree custa RAM e disco. Com ~4 GB livres, 3 worktrees com `pnpm install` em paralelo funcionou; o teto de workers é 10 (CLAUDE.md global), mas com worktrees faça em lotes de 3.
 
 ## Ambiente
 
-- Chaves no **topo** do `~/.bashrc`, antes do bloco que encerra shells não interativos: `OPENROUTER_API_KEY` e, se houver, `OPENROUTER_API_KEY_2` … `_6` (uma por slot, em rodízio se houver menos). Chaves da mesma conta dividem o limite diário dos modelos grátis: elas separam o uso por agente, não somam cota. Opcional: `CONTEXT7_API_KEY`.
+- Chaves no **topo** do `~/.bashrc`, antes do bloco que encerra shells não interativos: `OPENROUTER_API_KEY` e, se houver, `OPENROUTER_API_KEY_2` … `_10` (uma por slot, em rodízio se houver menos). Chaves da mesma conta dividem o limite diário dos modelos grátis: elas separam o uso por agente, não somam cota. Opcional: `CONTEXT7_API_KEY`.
 - O worker roda com `--bare`: não carrega o CLAUDE.md global (tem dados de infraestrutura), memória, hooks nem skills. Recebe só o `CLAUDE.md` e o `AGENTS.md` da raiz do projeto. O script nega ao worker a leitura de `.env`/`.env.*` (exceto `.env.test`) via `--disallowedTools`; é barreira parcial (Bash é difícil de cobrir), por isso a regra também vai no pedido e o `.env` nunca entra na worktree. Se a tarefa depende de uma skill do projeto, mande ler o caminho do `SKILL.md` no pedido.
 - O worker usa o `ctx7` pelo Bash (`/usr/local/bin/ctx7`).
 - O script cria `.router/` e a põe no `info/exclude` do repositório.
 
 ## Execução do `rotear.sh`
 
-Espera vaga (até 6 slots e RAM livre ≥ 600 MB), usa uma chave do OpenRouter por slot, limita cada tentativa a 20 min e tenta 2 vezes. Log completo em `.router/<nome>.log`; no stdout imprime no máximo 40 linhas/3 KB. O worker responde em JSON curto (arquivos, criterios, ctx7, validacao, resumo). Enquanto roda, siga em **outros** arquivos e não reescreva o que foi delegado.
+Espera vaga (até 10 slots e RAM livre ≥ 600 MB), usa uma chave do OpenRouter por slot, limita cada tentativa a 20 min e tenta 2 vezes. Log completo em `.router/<nome>.log`; no stdout imprime no máximo 40 linhas/3 KB. O worker responde em JSON curto (arquivos, criterios, ctx7, validacao, resumo). Enquanto roda, siga em **outros** arquivos e não reescreva o que foi delegado.
 
 ## Telemetria
 
