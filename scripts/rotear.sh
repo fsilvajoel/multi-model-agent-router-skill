@@ -193,7 +193,7 @@ rodar() {
 echo "# pedido: $PEDIDO_REL | papel: $PAPEL | slot: $SLOT | início: $(date -Iseconds)" > "$LOG"
 
 COTA_RE='429|rate.?limit|quota|insufficient credits|free-models-per-day'
-INDISP_RE='unavailable for free|no endpoints found|invalid model|model[^.]{0,60}(not found|not available|unavailable|does not exist|not a valid)|(^|[^0-9])404([^0-9]|$)|(^|[^0-9])400([^0-9]|$).*model'
+INDISP_RE='unavailable for free|no endpoints found|invalid model|model[^.]{0,60}(not found|not available|unavailable|does not exist|not a valid)|(^|[^0-9])404([^0-9]|$)|(^|[^0-9])400([^0-9]|$).*model|DEGRADED function cannot be invoked|content safety screening is temporarily unavailable'
 
 for IDX in "${!CANDS[@]}"; do
   MODELO="${CANDS[$IDX]}"
